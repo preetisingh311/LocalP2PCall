@@ -1,82 +1,94 @@
-LocalP2PCall
+# LocalP2PCall
 
-An Android peer-to-peer video and audio calling app built with React Native (TypeScript) and Native Android (Kotlin). It allows two Android devices on the same Wi-Fi network or mobile hotspot to discover each other, negotiate a WebRTC session over a local TCP socket, and stream live video/audio without any cloud server, Firebase, or external STUN/TURN infrastructure.
+An Android peer-to-peer video and audio calling app built with React Native (TypeScript) and native Android (Kotlin). Two Android devices on the same Wi-Fi network or mobile hotspot can find each other, set up a WebRTC call over a local TCP socket, and stream live video and audio. It does not use any cloud server, Firebase, or STUN/TURN server.
 
-Architecture Overview
+- APK: `https://drive.google.com/file/d/1TeixSEWYuWz1SFHrzims4_tg4PqDOmvu/view?usp=drivesdk`
+- Demo video (two-device call): `https://drive.google.com/file/d/1l5Dkx4yoYkkwPLwlgila3bW50Zj18tIf/view?usp=drivesdk`
 
-text
-[Host Device (Android)]                          [Client Device (Android)]
+## Features
 
-      |                                                     |
-      |-- 1. Start TCP Server (Port 8988)                   |
-      |-- 2. Generate 6-digit Room ID                       |
-      |-- 3. Advertise via Android NSD -------------------> |-- 4. Discover Host via NSD (or Manual IP)
-      |                                                     |
-      | <-------------- 5. TCP Socket Connect --------------|
-      | <-------------- 6. call_request (Room ID) ----------|
-      |-- 7. Verify Room ID & Accept Call ----------------> |
-      |-- 8. Init WebRTC & send "ready" ------------------> |
-      | <-------------- 9. SDP Offer -----------------------|-- 9. Init WebRTC & Create Offer
-      |-- 10. Set Remote SDP & Send Answer ---------------> |
-      | <============= 11. Exchange Local ICE =============>|
-      |                                                     |
-      | <======== Direct WebRTC Audio/Video Stream ========>|
-Use code with caution.
+- Host and Client modes
+- Host starts a local server and shows a 6-digit Room ID and IP address
+- Client finds the host automatically (NSD) or connects with the host IP
+- Client starts a video call, host can accept or reject it
+- Two-way video and audio, with local and remote preview
+- Mute, camera on/off, front/rear camera switch, end call
 
-Key Design Decisions
+## Architecture Overview
 
-• Native Service Discovery (NsdModule.kt): Implemented using Android's NsdManager bridged to React Native. Because Android's NsdManager throws an error if multiple services are resolved simultaneously, a sequential resolution queue (ArrayDeque) was added in Kotlin along with a helper (getLocalIpAddress) to read the active LAN IPv4 address.
-• Local TCP Signaling (Channel.ts): Uses react-native-tcp-socket on port 8988 with newline-delimited JSON framing (\n) to prevent TCP packet fragmentation issues when exchanging SDP offers, answers, and ICE candidates.
-• Local-Only WebRTC (CallSession.ts): Configured with iceServers: so WebRTC relies strictly on local host candidates (typ host). A ready handshake event is sent by the Host after accepting the call to ensure the Client never dispatches an SDP offer before the Host's peer connection is initialized.
+```text
+Host Device                                   Client Device
+    |                                              |
+    |-- 1. Start TCP server (port 8988)            |
+    |-- 2. Generate 6-digit Room ID                |
+    |-- 3. Advertise via Android NSD ------------->|-- 4. Discover host via NSD (or enter IP)
+    |<----------- 5. TCP connect ------------------|
+    |<----------- 6. call_request (Room ID) -------|
+    |-- 7. Verify Room ID, accept call ----------->|
+    |-- 8. Set up WebRTC, send "ready" ----------->|
+    |<----------- 9. SDP offer --------------------|   (client sets up WebRTC, creates offer)
+    |-- 10. Set remote SDP, send answer ---------->|
+    |<======== 11. ICE candidates both ways =======>|
+    |                                              |
+    |<===== Direct WebRTC audio/video stream =====>|
+```
 
-Dependencies Used
+## Key Design Decisions
 
-• react-native & typescript — Application UI and state management
-• react-native-webrtc — Peer-to-peer media capture, camera switching, and WebRTC transport
-• react-native-tcp-socket — Embedded local TCP signaling server and client
-• Native Android SDK (android.net.nsd.NsdManager, java.net.NetworkInterface) — LAN device discovery and local IP lookup
+- **Device discovery (`NsdModule.kt`):** Uses Android's `NsdManager`, connected to React Native as a native module. `NsdManager` fails if more than one service is resolved at the same time, so a queue (`ArrayDeque`) in Kotlin resolves them one by one. A helper (`getLocalIpAddress`) reads the phone's local IPv4 address.
+- **Local signaling (`Channel.ts`):** Uses `react-native-tcp-socket` on port 8988. Each message is one JSON line ending with `\n`, so a long SDP message that arrives in pieces is still read correctly.
+- **Local-only WebRTC (`CallSession.ts`):** Uses `iceServers: []`, so only local (host) ICE candidates are used. After the host accepts the call it sends a `ready` message, so the client does not send its offer before the host's peer connection exists.
 
-Setup & Running Locally
+## Dependencies Used
 
+- `react-native` and `typescript` - app UI and state
+- `react-native-webrtc` - camera/mic capture, camera switching, WebRTC connection
+- `react-native-tcp-socket` - local TCP signaling server and client
+- Android SDK (`android.net.nsd.NsdManager`, `java.net.NetworkInterface`) - device discovery and local IP
 
-Requirements
+## Setup
 
-• Node.js 18+, JDK 17, and Android Studio / Android SDK
-• Two physical Android devices connected to the same Wi-Fi network or one device's Mobile Hotspot
+Requirements:
 
-Installation
+- Node.js 18+, JDK 17, Android Studio with Android SDK
+- Two physical Android devices on the same Wi-Fi, or one device's mobile hotspot
 
-bash
-git clone <repository-url>
+Install and run:
+
+```bash
+git clone https://github.com/preetisingh311/LocalP2PCall.git
 cd LocalP2PCall
 npm install
 npx react-native run-android
-Use code with caution.
+```
 
-Generating a Standalone APK
+Build the APK (works on a phone without the laptop):
 
-bash
+```bash
 cd android
-./gradlew assembleDebug
-Use code with caution.
-The generated APK will be located at:
-android/app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease
+```
 
-How to Test
+The APK will be at `android/app/build/outputs/apk/release/app-release.apk`.
 
-1. Device A (Host): Open the app, select Start as Host, and tap Start Local Server. Note the generated Room ID and Host IP.
-2. Device B (Client): Open the app, select Join as Client, tap the discovered host (or enter the Host IP manually), type the Room ID, tap Connect to Host, and tap Start Video Call.
-3. Device A (Host): Tap Accept on the incoming call prompt to start the two-way video call.
+## How to Test
 
-Connection & Lifecycle Handling
+1. **Device A (Host):** open the app, tap *Start as Host*, then *Start Local Server*. Note the Room ID and the IP.
+2. **Device B (Client):** tap *Join as Client*, tap the discovered host (or type the host IP), enter the Room ID, tap *Connect to Host*, then *Start Video Call*.
+3. **Device A (Host):** tap *Accept* on the incoming call screen.
 
-• Disconnection & Reconnect: Socket close/error events and WebRTC iceconnectionstatechange (disconnected/failed) listeners automatically clean up active media streams and show a Reconnect button on the Client screen.
-• Resource Cleanup: When either peer ends the call (bye), CallSession.close() stops all local MediaStreamTrack instances to release camera/mic hardware, detaches peer listeners, and closes the RTCPeerConnection.
-• App Background/Foreground: useAppLifecycle.ts listens to AppState changes and disables the outgoing video track while backgrounded so Android OS background restrictions do not kill the camera session.
-• Permissions: permissions.ts requests CAMERA and RECORD_AUDIO permissions before starting a session and handles denial gracefully.
+Tested on: `POCO M6 5G, Android version = 15` and `Vivo y16, Android version = 12`
 
-Known Limitations
+## Connection and Lifecycle Handling
 
-• Same Local Network Required: Without STUN/TURN servers, connections work only when both devices share the same local subnet (LAN/Hotspot). Calls across mobile data or separate NAT networks are not supported.
-• Router AP Isolation: Public or office Wi-Fi networks with Client/AP Isolation enabled will block mDNS discovery and direct port 8988 TCP traffic.
-• 1-to-1 Session Limit: The Host server accepts a single active client connection at a time.
+- **Disconnect and reconnect:** if the socket closes, or WebRTC reports `disconnected` or `failed`, the app stops the active streams and shows a *Reconnect* button on the client screen.
+- **Resource cleanup:** when either side ends the call (`bye`), `CallSession.close()` stops all local tracks (camera and mic), removes listeners and closes the peer connection.
+- **Background and foreground:** `useAppLifecycle.ts` watches `AppState` and turns off outgoing video while the app is in background, so Android does not kill the camera session.
+- **Permissions:** `permissions.ts` asks for camera and microphone permission before a call starts. If denied, the call does not start.
+
+## Known Limitations
+
+- **Same local network needed:** there is no STUN/TURN server, so it only works when both devices are on the same Wi-Fi or hotspot. It will not work over mobile data or different networks.
+- **Router AP isolation:** some public or office Wi-Fi networks block device discovery and direct connections on port 8988. A mobile hotspot works in that case.
+- **One client at a time:** the host accepts only one connected client.
+
